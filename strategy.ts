@@ -348,15 +348,16 @@ export function createStrategy(p: Params = PARAMS): Bot {
         for (const c0 of cands) {
           if (held.size >= p.maxMain) break;
           if (held.has(c0.mint)) continue;
-           const curve = st.curves.get(c0.mint);
-           if (!curve) continue;
-           const returns: number[] = [];
-           for (let i = 1; i < t.trades.length; i++) {
-             const prior = t.trades[i - 1].price;
-             if (prior > 0) returns.push(t.trades[i].price / prior - 1);
-           }
-            const desired = varianceAdjustedStake(p.initialSol, returns, 0.05, 0.5);
-           if (!entryRiskAllows({
+          const curve = st.curves.get(c0.mint);
+          if (!curve) continue;
+          const tape = tapeOf(c0.mint);
+          const returns: number[] = [];
+          for (let i = 1; i < tape.trades.length; i++) {
+            const prior = tape.trades[i - 1].price;
+            if (prior > 0) returns.push(tape.trades[i].price / prior - 1);
+          }
+          const desired = varianceAdjustedStake(p.initialSol, returns, 0.05, 0.5);
+          if (!entryRiskAllows({
              currentSlot: st.slot,
              lastExitSlot: tapeOf(c0.mint).lastExit,
              cooldownSlots: p.cooldown,
