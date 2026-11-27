@@ -77,14 +77,14 @@ export const PARAMS: Params = {
   addSol: 0.02,
   addStep: 0,
   maxAdds: 0,
-  buySlipBps: 1500,
+  buySlipBps: 1800,
   takeProfit: 0.025,
   stopLoss: 0.05,
   trail: 0.045,
   trailArm: 0.02,
   fadeWindow: 15,
   fadeNetSol: 0.2,
-  maxHold: 420,
+  maxHold: 360,
   cooldown: 100,
   maxEntries: 1,
   maxMain: 1,
@@ -355,7 +355,7 @@ export function createStrategy(p: Params = PARAMS): Bot {
              const prior = t.trades[i - 1].price;
              if (prior > 0) returns.push(t.trades[i].price / prior - 1);
            }
-           const desired = varianceAdjustedStake(p.initialSol, returns, 0.06, 0.5);
+            const desired = varianceAdjustedStake(p.initialSol, returns, 0.05, 0.5);
            if (!entryRiskAllows({
              currentSlot: st.slot,
              lastExitSlot: tapeOf(c0.mint).lastExit,
@@ -369,7 +369,7 @@ export function createStrategy(p: Params = PARAMS): Bot {
            const want = safeBuySize({
               desiredSol: desired,
              realReserveSol: Number(curve.real_quote_reserves) / SOL,
-             reserveShareBps: 90,
+              reserveShareBps: 75,
              currentExposureSol: totalCost,
              maxExposureSol: p.maxExposureSol,
            });
@@ -397,7 +397,7 @@ export function createStrategy(p: Params = PARAMS): Bot {
               const prior = t.trades[i - 1].price;
               if (prior > 0) returns.push(t.trades[i].price / prior - 1);
             }
-            const desiredAdd = varianceAdjustedStake(p.addSol, returns, 0.06, 0.5);
+            const desiredAdd = varianceAdjustedStake(p.addSol, returns, 0.05, 0.5);
             if (!entryRiskAllows({
               currentSlot: st.slot,
               lastExitSlot: t.lastExit,
@@ -411,7 +411,7 @@ export function createStrategy(p: Params = PARAMS): Bot {
             const add = Math.min(p.stakeSol - h.invested, safeBuySize({
               desiredSol: desiredAdd,
              realReserveSol: Number(c.real_quote_reserves) / SOL,
-             reserveShareBps: 90,
+              reserveShareBps: 75,
              currentExposureSol: totalCost,
              maxExposureSol: p.maxExposureSol,
            }));
