@@ -12,7 +12,15 @@
 // Deterministic: no clock, no Math.random; only the batch stream and state.hello.seed.
 
 import type { Batch, Bot, BotState, Curve, OrderInput, Pubkey, TradeEventRecord } from './vendor/makefun-bot.ts';
-import { cashBufferAllows, cooldownElapsed, entryQuotaAvailable, safeBuySize } from './risk.ts';
+import {
+  cashBufferAllows,
+  cooldownElapsed,
+  entryQuotaAvailable,
+  entryRiskAllows,
+  hourlyPaceAllows,
+  safeBuySize,
+  varianceAdjustedStake,
+} from './risk.ts';
 
 export interface Params {
   window: number;            // entry tape window in slots
@@ -70,13 +78,13 @@ export const PARAMS: Params = {
   addStep: 0,
   maxAdds: 0,
   buySlipBps: 1500,
-  takeProfit: 0.04,
-  stopLoss: 0.08,
-  trail: 0.08,
-  trailArm: 0.03,
+  takeProfit: 0.025,
+  stopLoss: 0.05,
+  trail: 0.045,
+  trailArm: 0.02,
   fadeWindow: 15,
   fadeNetSol: 0.2,
-  maxHold: 600,
+  maxHold: 420,
   cooldown: 100,
   maxEntries: 1,
   maxMain: 1,
@@ -278,7 +286,15 @@ export function createStrategy(p: Params = PARAMS): Bot {
 
       // ---- guardrail pacing probes ----
       const pace = ownFillsPace(st);
-      const behind = pace.coins < pace.wantCoins || pace.fills < pace.wantFills;
+       const behind = !hourlyPaceAllows({
+         elapsedSeconds: firstSec === null ? 0 : lastSec - firstSec,
+         paceSeconds: p.paceSecs,
+         completedCoins: pace.coins,
+         completedFills: pace.fills,
+         targetCoins: p.targetCoins,
+         targetFills: p.targetFills,
+         reserveFills: probesOpen * 2,
+       });
       if (behind && probesOpen < 3 && cash > p.probeSol * 4) {
         // pick a liquid seen curve we are not in
         for (const [mint, c] of st.curves) {
@@ -334,8 +350,24 @@ export function createStrategy(p: Params = PARAMS): Bot {
           if (held.has(c0.mint)) continue;
            const curve = st.curves.get(c0.mint);
            if (!curve) continue;
+           const returns: number[] = [];
+           for (let i = 1; i < t.trades.length; i++) {
+             const prior = t.trades[i - 1].price;
+             if (prior > 0) returns.push(t.trades[i].price / prior - 1);
+           }
+           const desired = varianceAdjustedStake(p.initialSol, returns, 0.06, 0.5);
+           if (!entryRiskAllows({
+             currentSlot: st.slot,
+             lastExitSlot: tapeOf(c0.mint).lastExit,
+             cooldownSlots: p.cooldown,
+             entries: tapeOf(c0.mint).entries,
+             maxEntries: p.maxEntries,
+             exposureSol: totalCost,
+             maxExposureSol: p.maxExposureSol,
+             requestedSol: desired,
+           })) continue;
            const want = safeBuySize({
-             desiredSol: p.initialSol,
+              desiredSol: desired,
              realReserveSol: Number(curve.real_quote_reserves) / SOL,
              reserveShareBps: 90,
              currentExposureSol: totalCost,
@@ -360,8 +392,24 @@ export function createStrategy(p: Params = PARAMS): Bot {
           let net = 0;
           for (const tr of t.trades) net += tr.buy ? tr.sol : -tr.sol;
           if (net < p.minNetSol) continue;
-           const add = Math.min(p.stakeSol - h.invested, safeBuySize({
-             desiredSol: p.addSol,
+            const returns: number[] = [];
+            for (let i = 1; i < t.trades.length; i++) {
+              const prior = t.trades[i - 1].price;
+              if (prior > 0) returns.push(t.trades[i].price / prior - 1);
+            }
+            const desiredAdd = varianceAdjustedStake(p.addSol, returns, 0.06, 0.5);
+            if (!entryRiskAllows({
+              currentSlot: st.slot,
+              lastExitSlot: t.lastExit,
+              cooldownSlots: 0,
+              entries: h.adds,
+              maxEntries: p.maxAdds,
+              exposureSol: totalCost,
+              maxExposureSol: p.maxExposureSol,
+              requestedSol: desiredAdd,
+            })) continue;
+            const add = Math.min(p.stakeSol - h.invested, safeBuySize({
+              desiredSol: desiredAdd,
              realReserveSol: Number(c.real_quote_reserves) / SOL,
              reserveShareBps: 90,
              currentExposureSol: totalCost,
